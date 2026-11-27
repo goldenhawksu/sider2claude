@@ -45,6 +45,7 @@ const CLAUDE_MODELS: ModelInfo[] = [
   model('claude-opus-5.5'),
   model('claude-fable-5.1'),
   model('claude-fable-5.1-think'),
+  model('claude-fable-5.2'),
 
   // Sonnet 系列
   model('claude-3.5-sonnet'),
@@ -73,6 +74,8 @@ const CLAUDE_MODELS: ModelInfo[] = [
 // `gpt-6.1-terra`、`gemini-4-argon(-think)` 为 2026-10-28 显式增补，参考映射
 // 尚未列出，同步参考时不要按「参考没有」删掉它们。`deepseek-v4.1-flash` 同日
 // 实测被 Sider 以 `1000: invalid model` 拒绝，故未收录。
+// 2026-11-27 直连验证增补 gpt-6.2-sol、gpt-6.2-astra、claude-fable-5.2；
+// gemini-4-hydrogen 与 gemini-4-neon 同日被以 invalid model 拒绝，未收录。
 const SIDER_UPSTREAM_MODELS: string[] = [
   // GPT 系列
   'gpt-4.1',
@@ -98,6 +101,8 @@ const SIDER_UPSTREAM_MODELS: string[] = [
   'gpt-6-luna',
   'gpt-6.1-sol',
   'gpt-6.1-terra',
+  'gpt-6.2-sol',
+  'gpt-6.2-astra',
   'gpt-5.2',
   'gpt-5.2-think',
   'o4-mini',

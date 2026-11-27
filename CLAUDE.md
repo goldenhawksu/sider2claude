@@ -488,7 +488,10 @@ thinking 吃光小预算。
 
 模型清单严格同步参考仓库
 [`goldenhawksu/sider2api` 的 `deno_pro.ts`](https://github.com/goldenhawksu/sider2api/blob/main/deno_pro.ts)
-中的 `MODEL_MAPPING`。当前目录为 109 个模型（2026-10-28），后续以参考映射和源码为准。
+中的 `MODEL_MAPPING`。当前目录为 112 个模型（2026-11-27），后续以参考映射和源码为准。
+`gpt-6.2-sol`、`gpt-6.2-astra`、`claude-fable-5.2` 为 2026-11-27 用户指定并经
+Sider 直连验证的增补，同步参考时保留；`gemini-4-hydrogen` 与 `gemini-4-neon`
+同日返回 `1000: invalid model`，未收录。
 `gpt-6.1-terra`、`gemini-4-argon`、`gemini-4-argon-think` 是按用户显式清单增补的，
 参考映射当时尚未列出，同步参考时不要按「参考没有」删除。`deepseek-v4.1-flash`
 同日实测被 Sider 以 `1000: invalid model` 拒绝，未收录，`deepseek-v4-flash` 保留。

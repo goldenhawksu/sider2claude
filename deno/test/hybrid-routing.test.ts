@@ -135,10 +135,13 @@ Deno.test('配置加载：同一环境只加载一次，环境变化时重新加
   });
 });
 
-Deno.test('模型清单：暴露参考映射中的 109 个上游模型，并统一映射到 Sider 模型', () => {
+Deno.test('模型清单：暴露 112 个上游模型，并统一映射到 Sider 模型', () => {
   const models = getAllModels();
 
-  assertEquals(models.length, 109);
+  assertEquals(models.length, 112);
+  for (const id of ['gpt-6.2-sol', 'gpt-6.2-astra', 'claude-fable-5.2']) {
+    assertEquals(mapModelName(id), id);
+  }
   assertEquals(mapModelName('claude-opus-4.5'), 'claude-opus-5.5');
   assertEquals(mapModelName('claude-opus-4.5-think'), 'claude-opus-4.8-think');
   assertEquals(mapModelName('claude-sonnet-4.6'), 'claude-sonnet-4.6');
