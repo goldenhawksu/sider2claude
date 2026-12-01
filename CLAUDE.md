@@ -30,6 +30,7 @@ Sider2Claude 是 Anthropic Messages API 兼容代理，目标是让 Claude Code 
 - 并发额度实测按模型隔离（2026-10-24 直连 probe：同模型两路并发必有一路 1101，sonnet+haiku 三轮全部并行；250ms 间隔连续 12 次无 1101/1135）。账号池由 `SIDER_AUTH_TOKEN` 与 `SIDER_AUTH_TOKEN_1..8` 提供，最多 8 个，并按 JWT `user_id` 归并——同一账号的多个 token 并发仍会 1101，只能算一个账号。租约键 `account:<账号键>:<model>`。任务写入 `account` 后必须由同一账号续轮，只有尚未建立 `cid` 的新任务可换账号；账号被移除时返回 503，不能改投；旧版按 token 哈希写下的绑定会自动迁移。
 - 主控 SSE 在**无工具且无 `stop_sequences`** 时把 Sider 文本增量实时转发（`ControllerTextSink`，`controller-http` 统一收口块生命周期）；带工具时仍整段缓冲后还原，防止文本调用行泄漏；带 `stop_sequences` 时也缓冲，服务端才能正确截断。已流出的内容不能撤回，因此一旦吐字就不再走连接重试；错误发生时先关闭已打开的文本块再发 `error`。
 - 主控流式请求在首个内容产出前不提交 HTTP 头（提交窗口默认 20 秒，`SIDER_CONTROLLER_STREAM_COMMIT_MS`，0 为立即提交）。窗口内的失败（1135、冷却、登记检查点）返回真正的 HTTP 错误并带 `Retry-After`；否则客户端只能在 200 流里看到 `error` 事件，拿不到退避时长，会 1 秒后盲目重试。OpenAI／Gemini 协议层经 `protocolErrorResponse` 保留状态码与 `Retry-After`。
+- Hermes 0.21 接入见 `docs/Hermes接入与Sider验证.md`。主控实际投递同时受字符和18000 UTF-8字节预算约束，按码点分片；检查点绑定分片边界，边界变化重新登记完整原文。工具执行仍在客户端。
 - 部署环境的非流式主控请求总期限约 70 秒（流式默认 600 秒）。超时返回 400 并要求改用 `stream=true`，不能返回会诱发重试的 502；上下文登记进度类 429 与真实上游错误原样保留。长 Write 等耗时任务应使用流式。
 - Opus 5.5 和 Sonnet 5.5 已实测工具契约、多轮失败恢复、长 Write 及 StoreContent→WriteFromRef。旧版 Opus 的历史额度数据不能作为硬排除 Opus 5.5 的依据。推理事件存在不等于 Anthropic thinking 预算参数已被兑现。
 - 真实 Claude Code 2.1.195 使用 JSON Schema 2020-12，校验器必须支持该方言。模型“已完成”自述不算验收；文件复制必须检查实际 Write 成功反馈、文件存在、JSON 项数和字节完整性。
@@ -807,12 +808,12 @@ Node/Bun 侧适配器单元测试（mock fetch，不需要起服务）：
 
 Deno 集成回归测试库（打真实实例，`deno task test:e2e`）：
 
-- 入口 `deno/test/integration/run.ts`，默认基础01–13；`E2E_CONTROLLER=true` 注册14／15，可用套件号筛选。
+- 入口 `deno/test/integration/run.ts`，默认基础01–13；`E2E_CONTROLLER=true` 注册14–18，可用套件号筛选。套件18验证Hermes的OpenAI工具循环、SSE与单次登记预算。
 - 目标地址用 `E2E_BASE_URL` 覆盖，默认 `http://localhost:$PORT`。
 - 套件 06 模拟 Claude Code 的真实调用形态，对一个 Sonnet 与一个 Opus
   各跑一遍完整 agent 循环，验证持续对话与连续工具调用。
 - 报告写入 `deno/test/integration/reports/`（已 gitignore）。
-- 主控测试明确选择14／15，指向正确开关与共享存储的实例；`E2E_CONTROLLER` 不修改服务端模式，不能将基础混合路由断言套在主控实例上。
+- 主控测试按目标选择14–18，指向正确开关与共享存储的实例；`E2E_CONTROLLER` 不修改服务端模式，不能将基础混合路由断言套在主控实例上。纯Sider测试可用`E2E_LIVE_MODEL`选择模型，并记录实际过滤范围。
 
 结果分三态：`pass` / `fail` / `upstream`。默认退出码只按 fail 判定，但发布必须设
 `E2E_REQUIRE_ALL_PASS=true`，fail 或 upstream 非零均不能通过。按配额使用

@@ -1,6 +1,7 @@
 import { mapModelName } from '../config/models.js';
 import { controllerRoutingStatus, resolveControllerRoutingStatus } from '../config/backends.js';
 import { getEnv } from '../utils/env.js';
+import { estimateRequestTokens } from '../utils/token-estimate.js';
 /**
  * Messages API 混合路由。
  *
@@ -102,7 +103,16 @@ messagesRouter.post('/', async (c: Context) => {
       );
     }
 
-    const anthropicRequest = normalizeAnthropicRequest(await c.req.json() as AnthropicRequest);
+    let requestBody: AnthropicRequest;
+    try {
+      requestBody = await c.req.json() as AnthropicRequest;
+    } catch {
+      return c.json({
+        type: 'error',
+        error: { type: 'invalid_request_error', message: 'Invalid JSON body' },
+      } satisfies AnthropicError, 400);
+    }
+    const anthropicRequest = normalizeAnthropicRequest(requestBody);
     logContext = createRequestLogContext(anthropicRequest, inboundRequestId);
     logInfo('request_received', {
       requestId: logContext.requestId,
@@ -529,9 +539,8 @@ messagesRouter.post('/count_tokens', async (c: Context) => {
       );
     }
 
-    const totalLength = JSON.stringify(body.messages || []).length;
     return c.json({
-      input_tokens: Math.ceil(totalLength / 4),
+      input_tokens: estimateRequestTokens(body),
     });
   } catch (error) {
     consola.error('Token count error:', error);

@@ -30,6 +30,7 @@ export interface OpenAIChatRequest {
   model?: string;
   messages?: OpenAIChatMessage[];
   stream?: boolean;
+  stream_options?: { include_usage?: boolean };
   max_tokens?: number;
   max_completion_tokens?: number;
   temperature?: number;
@@ -110,12 +111,14 @@ export function openAIChatToAnthropic(body: OpenAIChatRequest): AnthropicRequest
     }
 
     if (message.role === 'tool') {
-      const text = openAIContentToText(message.content);
+      if (!message.tool_call_id) throw new Error('工具结果缺少tool_call_id');
       messages.push({
         role: 'user',
-        content: `[tool_result] tool_call_id=${message.tool_call_id || ''}${
-          text ? `\n${text}` : ''
-        }`,
+        content: [{
+          type: 'tool_result',
+          tool_use_id: message.tool_call_id,
+          content: openAIContentToText(message.content),
+        }],
       });
       continue;
     }
@@ -439,7 +442,8 @@ function openAIToolsToAnthropic(tools: OpenAIChatRequest['tools']): AnthropicToo
 }
 
 function openAIToolChoiceToAnthropic(toolChoice: unknown): AnthropicToolChoice | undefined {
-  if (!toolChoice || toolChoice === 'none') return undefined;
+  if (!toolChoice) return undefined;
+  if (toolChoice === 'none') return { type: 'none' };
   if (toolChoice === 'auto') return { type: 'auto' };
   if (toolChoice === 'required') return { type: 'any' };
 
@@ -464,6 +468,7 @@ function normalizeSchema(
   }
 
   return {
+    ...schema,
     type: 'object',
     properties: isRecord(schema.properties) ? schema.properties : {},
     ...(Array.isArray(schema.required) ? { required: schema.required as string[] } : {}),
@@ -480,10 +485,11 @@ function geminiPartsToText(parts: Array<Record<string, unknown>>): string {
 function parseJsonObject(value: string): Record<string, unknown> {
   try {
     const parsed = JSON.parse(value);
-    return isRecord(parsed) ? parsed : {};
+    if (isRecord(parsed)) return parsed;
   } catch {
-    return {};
+    // 外部工具历史不能用空对象猜测修补。
   }
+  throw new Error('工具参数必须是有效JSON对象');
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

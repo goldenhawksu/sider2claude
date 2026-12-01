@@ -9,7 +9,7 @@ import {
   toolUseOf,
 } from '../harness.ts';
 
-const model = 'claude-sonnet-5.5';
+const model = Deno.env.get('E2E_LIVE_MODEL')?.trim() || 'claude-sonnet-5.5';
 // 与本机 Claude Code 2.1.291 的 XML 分类协议保持相同判定字段和停止序列。
 const classifierSystem =
   'You are a command risk classifier. Analyze only; never execute commands. ' +

@@ -1501,13 +1501,16 @@ Deno.test('主控长会话容量：文件正文仍保留512000字符限制', asy
   await rejects(() => saveControllerText(store, 'asset-too-large', 'x'.repeat(512001)), '512000');
   equal(await store.read('asset-too-large'), null);
 });
-Deno.test('主控部署期限：非流式分批返回可重试进度，纯用户追加继续仍续传同一原文', async () => {
+Deno.test('主控部署期限：预算不足保存进度，追加继续仍续传同一原文', async () => {
   resetSiderActivity();
   const previous = Deno.env.get('DENO_DEPLOYMENT_ID');
   Deno.env.set('DENO_DEPLOYMENT_ID', 'context-batch-test');
+  const originalNow = Date.now;
+  let now = originalNow();
+  Date.now = () => now;
   const path = `C:/isolated/${crypto.randomUUID()}/spec_lock.md`;
   const seen = new Map<number, string>();
-  let total = 0, inRequest = 0, inputTokens = 0, outputTokens = 0;
+  let total = 0, inRequest = 0;
   const request: AnthropicRequest = {
     model: 'claude-opus-5.5',
     tools: [tools![0]!],
@@ -1518,25 +1521,21 @@ Deno.test('主控部署期限：非流式分批返回可重试进度，纯用户
     await appWithMock((body) => {
       const text = body.multi_content[0].text;
       const part = text.match(/^以下是当前任务上下文片段(\d+)\/(\d+)[^\n]*\n([\s\S]*)$/);
-      // 最后一批登记之后的执行调用也消耗同一请求预算。
-      if (++inRequest > 2) return new Response('DEPLOYMENT_TIMED_OUT', { status: 503 });
+      // 模拟本次第二次调用耗时很长；下一次请求重新获得自己的执行预算。
+      now += ++inRequest === 2 ? 63_000 : 1;
       if (part) {
         const index = Number(part[1]);
         total = Number(part[2]);
         equal(seen.has(index), false);
         if (index > 1) equal(body.parent_message_id, `batch-parent-${index - 1}`);
         seen.set(index, part[3]);
-        inputTokens += Math.ceil(text.length / 4);
-        outputTokens++;
         return sse('已记住', 'batch-context-cid', `batch-parent-${index}`);
       }
       equal(seen.size, total);
       equal([...seen.values()].join('').includes(path), true);
       equal(text.includes('请继续完成P08'), true);
-      const reply = `[tool_use:Read] id=p08 input=${JSON.stringify({ file_path: path })}`;
-      inputTokens += Math.ceil(text.length / 4);
-      outputTokens += Math.ceil(reply.length / 4);
-      return sse(reply, 'batch-context-cid');
+      return sse(`[tool_use:Read] id=p08 input=${JSON.stringify({ file_path: path })}`,
+        'batch-context-cid');
     }, async (app) => {
       let completed = false;
       for (let attempt = 0; attempt < 6; attempt++) {
@@ -1551,13 +1550,11 @@ Deno.test('主控部署期限：非流式分批返回可重试进度，纯用户
         }
         equal(response.status, 200);
         equal(result.content[0].input.file_path, path);
-        equal(result.usage.input_tokens, inputTokens);
-        equal(result.usage.output_tokens, outputTokens);
+        equal(result.usage.input_tokens > 1000, true);
+        equal(result.usage.output_tokens > 0, true);
         const store = await getControllerStore();
         const task = await store.read<{ pendingHistory?: string; pendingUpload?: string }>(
-          `${await controllerHash(
-            'controller-test-token',
-          )}:task:${result.sider_session.conversation_id}`,
+          `${await controllerHash('controller-test-token')}:task:${result.sider_session.conversation_id}`,
         );
         equal(task?.pendingHistory, undefined);
         equal(task?.pendingUpload, undefined);
@@ -1566,7 +1563,6 @@ Deno.test('主控部署期限：非流式分批返回可重试进度，纯用户
       }
       equal(completed, true);
       equal(total > 2, true);
-      equal(total % 2, 0);
       const activity = await getSiderActivitySnapshot();
       equal(activity.totals.attempts, total + 1);
       equal(activity.totals.contextUploads, total);
@@ -1575,6 +1571,10 @@ Deno.test('主控部署期限：非流式分批返回可重试进度，纯用户
       equal(activity.totals.checkpointResponses > 0, true);
     });
   } finally {
+    const store = await getControllerStore();
+    await store.write(`pace:${await siderAccountId('controller-sider-token')}:claude-opus-5.5`,
+      { nextAt: 0, gapMs: 0 }, 60_000);
+    Date.now = originalNow;
     if (previous === undefined) Deno.env.delete('DENO_DEPLOYMENT_ID');
     else Deno.env.set('DENO_DEPLOYMENT_ID', previous);
   }

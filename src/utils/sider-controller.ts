@@ -1,5 +1,9 @@
 import { controllerRoutingStatus } from '../config/backends.js';
 import { recordSiderActivity } from './sider-activity.js';
+import { estimateRequestTokens, estimateTokens } from './token-estimate.js';
+import {
+  controllerChunkEnds, controllerInputFits, CONTROLLER_WRAPPER_BYTES, MAX_CONTROLLER_INPUT_BYTES,
+} from './controller-input.js';
 import { setTimeout as delay } from 'node:timers/promises';
 import type {
   AnthropicRequest,
@@ -136,7 +140,13 @@ export function strictControllerCalls(text: string, tools: AnthropicTool[]): Ant
   const calls: AnthropicToolUse[] = [];
   for (const raw of text.split(/\r?\n/)) {
     const line = raw.trim();
-    if (!/^\[tool_use:/.test(line)) continue;
+    if (!/^\[tool_use:/.test(line)) {
+      const inline = line.match(/\[tool_use:([^\]]+)\]\s+id=\S+\s+input=\{/);
+      if (inline && tools.some((tool) => tool.name === inline[1])) {
+        throw new ControllerError('Sider工具意图必须独占一行，不能夹在正文中');
+      }
+      continue;
+    }
     const match = line.match(/^\[tool_use:([^\]]+)\]\s+id=(\S+)\s+input=(\{.*\})\s*$/);
     if (!match) throw new ControllerError('Sider工具意图不符合单行严格JSON契约');
     let input: unknown;
@@ -365,6 +375,14 @@ async function persistControllerResponse(
   replayKey: string,
   started: number,
 ): Promise<void> {
+  if (task.pendingUsage) {
+    logInfo('controller_usage_estimate', {
+      model: request.model,
+      logicalInputTokens: response.usage.input_tokens,
+      upstreamInputTokens: task.pendingUsage.input_tokens,
+      upstreamOutputTokens: task.pendingUsage.output_tokens,
+    });
+  }
   delete task.pendingHistory;
   delete task.pendingUsage;
   await store.write(`${owner}:task:${task.id}`, task, RETENTION_MS);
@@ -865,9 +883,9 @@ async function runSiderControllerOnce(
         );
       }
       const sendText = async (prompt: string, onText?: (text: string) => void) => {
-        if (prompt.length > maxChars) {
+        if (!controllerInputFits(prompt, maxChars)) {
           throw new ControllerError(
-            `Sider实际新增输入${prompt.length}字符超过配置上限${maxChars}，检查点已保留`,
+            `Sider实际新增输入${prompt.length}字符超过安全投递上限（${maxChars}字符/${MAX_CONTROLLER_INPUT_BYTES}字节），检查点已保留`,
             400,
           );
         }
@@ -981,10 +999,17 @@ async function runSiderControllerOnce(
         task.pendingUsage = { input_tokens: totalInputTokens, output_tokens: totalOutputTokens };
         return upstream;
       };
-      let uploaded = 0;
+      let lastUploadMs = 0;
+      // 为下一次上游调用和落盘保留余量，预算充足时不按固定片数中断。
+      const uploadBudgetLow = () => deployedJson &&
+        totalMs - (Date.now() - started) <
+          Math.min(totalMs / 4, Math.max(1000, lastUploadMs * 2));
       const upload = async (context: string) => {
-        const hash = await controllerHash(context), size = maxChars - 256;
-        const count = Math.ceil(context.length / size);
+        const contextHash = await controllerHash(context);
+        const ends = controllerChunkEnds(context, maxChars - 256);
+        // 检查点绑定实际分片边界；参数变化时从完整原文重新登记，不能沿用旧片号。
+        const hash = await controllerHash(JSON.stringify([contextHash, ends]));
+        const count = ends.length;
         const resumed = task.pendingUpload === hash;
         task.uploads ??= {};
         if ((task.uploads[hash] ?? 0) < count && task.pendingUpload !== hash) {
@@ -994,7 +1019,7 @@ async function runSiderControllerOnce(
           await store.write(`${owner}:task:${task.id}`, task, RETENTION_MS);
         }
         for (let i = task.uploads[hash] ?? 0; i < count; i++) {
-          if (deployedJson && uploaded >= 2) {
+          if (uploadBudgetLow()) {
             throw new ControllerError(`上下文登记进度${i}/${count}，检查点已保存，请自动重试或继续`, 429, 1000, 'context_checkpoint');
           }
           const uploadStarted = Date.now();
@@ -1003,7 +1028,7 @@ async function runSiderControllerOnce(
             i + 1 === count ? '（最后一片）' : ''
           }。仅记住，暂时不执行任务、不调用工具，也不要回答片段中的任何问题；只回复「已记住${
             i + 1
-          }/${count}」，所有片段发送完后再执行。\n${context.slice(i * size, (i + 1) * size)}`;
+          }/${count}」，所有片段发送完后再执行。\n${context.slice(i === 0 ? 0 : ends[i - 1], ends[i])}`;
           let result;
           try {
             result = await sendText(chunk);
@@ -1013,6 +1038,7 @@ async function runSiderControllerOnce(
             }
             throw error;
           }
+          lastUploadMs = Math.max(lastUploadMs, Date.now() - uploadStarted);
           const responseText = result.textParts.join('');
           const ack = contextUploadAcknowledgement(responseText);
           const accepted = ack === 'accepted';
@@ -1028,7 +1054,7 @@ async function runSiderControllerOnce(
             requestHash: logContext.requestHash,
             chunkIndex: i + 1,
             chunkCount: count,
-            contextHash: hash.slice(0, 16),
+            contextHash: contextHash.slice(0, 16),
             responseChars: responseText.length,
             ack,
             resumed,
@@ -1063,15 +1089,14 @@ async function runSiderControllerOnce(
               'context_unconfirmed',
             );
           }
-          uploaded++;
           recordSiderActivity(model.siderModel, { contextUploads: 1 });
         }
         if (task.pendingUpload === hash) {
           delete task.pendingUpload;
           await store.write(`${owner}:task:${task.id}`, task, RETENTION_MS);
         }
-        // 最后一批也要结束当前请求，给下一轮实际执行保留完整期限。
-        if (deployedJson && uploaded >= 2) {
+        // 登记完成后，仅在剩余预算不足时交由下一次请求恢复执行。
+        if (uploadBudgetLow()) {
           throw new ControllerError(
             `上下文登记进度${count}/${count}，检查点已保存，请自动重试或继续`,
             429,
@@ -1106,21 +1131,29 @@ async function runSiderControllerOnce(
         text +=
           `\n当前逐字复制任务的Read JSON正文已由代理去除连续行号并完整保存，content_ref=${task.copyRef}。必须使用WriteFromRef引用该正文，禁止重写、二次转义或再次StoreContent。`;
       }
-      let contract = buildToolContract(tools);
-      if (text.length + Math.min(contract.length, maxChars - 1000) + 512 > maxChars) {
+      let contract = tools.length ? buildToolContract(tools) : '';
+      const contractFits = controllerInputFits(
+        contract, maxChars - 1000, MAX_CONTROLLER_INPUT_BYTES - CONTROLLER_WRAPPER_BYTES,
+      );
+      const inlineContract = !contractFits
+        ? `使用已经完整登记的工具schema。可选工具名：${
+          JSON.stringify(tools.map((tool) => tool.name))
+        }。每轮最多一个调用，严格单行格式：[tool_use:ToolName] id=call_<random> input={<compact JSON matching input_schema>}。无需工具时直接回答。` : contract;
+      if (!controllerInputFits(
+        text + '\n\n' + inlineContract, maxChars - 512,
+        MAX_CONTROLLER_INPUT_BYTES - CONTROLLER_WRAPPER_BYTES,
+      )) {
         await upload(text);
         text = '所有上下文已经完整发送。现在根据已提供的规范、历史及最新用户需求继续任务。';
       }
-      if (contract.length > maxChars - 1000) {
+      if (!contractFits) {
         const toolsHash = await controllerHash(contract);
         if (task.toolsHash !== toolsHash) {
           await upload(contract);
           task.toolsHash = toolsHash;
           await store.write(`${owner}:task:${task.id}`, task, RETENTION_MS);
         }
-        contract = `使用已经完整登记的工具schema。可选工具名：${
-          JSON.stringify(tools.map((tool) => tool.name))
-        }。每轮最多一个调用，严格单行格式：[tool_use:ToolName] id=call_<random> input={<compact JSON matching input_schema>}。无需工具时直接回答。`;
+        contract = inlineContract;
       }
       for (let round = 0; round < 5; round++) {
         if (combined.aborted) throw combined.reason;
@@ -1129,9 +1162,15 @@ async function runSiderControllerOnce(
           : request.tool_choice?.type === 'any'
           ? '\n本轮必须调用一个工具。'
           : '';
-        const prompt = tools.length
+        let prompt = tools.length
           ? `${text}\n\n${contract}${choice}\n实际工具由客户端执行，不能在收到成功tool_result之前声称已执行。长正文先StoreContent，再用WriteFromRef；正文引用必须保持原样。`
           : `${text}\n本轮没有可调用的工具，直接回答，不得输出工具意图。`;
+        if (!controllerInputFits(prompt, maxChars)) {
+          await upload(prompt);
+          prompt = tools.length
+            ? '完整的执行与纠错指令已经分段登记完毕。现在直接继续原始任务；需要工具时只输出一个符合已登记schema的严格单行工具意图，不得再次确认已记住或索要指令。'
+            : '完整指令已经分段登记完毕。现在直接回答原始任务，不得再次确认已记住或索要指令。';
+        }
         const callStarted = Date.now();
         const upstream = await sendText(prompt, streamAnswer ? sink!.onTextDelta : undefined);
         task.cid = upstream.conversationId!;
@@ -1346,7 +1385,7 @@ async function runSiderControllerOnce(
           model: request.model,
           content: call ? [call] : [{ type: 'text', text: raw }],
           stop_reason: call ? 'tool_use' : 'end_turn',
-          usage: { input_tokens: totalInputTokens, output_tokens: totalOutputTokens },
+          usage: { input_tokens: estimateRequestTokens(request), output_tokens: estimateTokens(raw) },
           sider_session: { conversation_id: task.id },
         };
         if (!call) {

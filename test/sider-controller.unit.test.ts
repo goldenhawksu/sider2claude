@@ -384,7 +384,7 @@ test('Bun长会话容量：文件正文仍保留512000字符限制', async () =>
   });
 });
 
-test('Bun部署期限：小批登记后纯用户追加继续保持原文和父消息', async () => {
+test('Bun部署期限：预算不足时保存进度，追加继续保持原文和父消息', async () => {
   const original = globalThis.fetch;
   const keys = ['SIDER_AUTH_TOKEN', 'SIDER_CONTROLLER_STORAGE', 'SIDER_CONTROLLER_PACE_MS', 'SIDER_CONTROLLER_MAX_INPUT_CHARS', 'DENO_DEPLOYMENT_ID'];
   const previous = keys.map((key) => process.env[key]);
@@ -396,12 +396,15 @@ test('Bun部署期限：小批登记后纯用户追加继续保持原文和父�
     messages: [{ role: 'user', content: '按尾部唯一路径用Read读取规范。' }] };
   const seen = new Set<number>();
   let inRequest = 0, total = 0, sawFinalBatch = false;
+  const originalNow = Date.now;
+  let now = originalNow();
+  Date.now = () => now;
   try {
     globalThis.fetch = ((_url, init) => {
       const body = JSON.parse(String(init?.body));
       const text = body.multi_content[0].text;
       const part = text.match(/^以下是当前任务上下文片段(\d+)\/(\d+)[^\n]*\n([\s\S]*)$/);
-      expect(++inRequest).toBeLessThanOrEqual(2);
+      now += ++inRequest === 2 ? 63_000 : 1;
       if (part) {
         const index = Number(part[1]);
         total = Number(part[2]);
@@ -436,6 +439,10 @@ test('Bun部署期限：小批登记后纯用户追加继续保持原文和父�
     expect(completed).toBe(true);
     expect(sawFinalBatch).toBe(true);
   } finally {
+    const store = await getControllerStore();
+    await store.write(`pace:${await siderAccountId('batch-bun')}:claude-sonnet-5.5`,
+      { nextAt: 0, gapMs: 0 }, 60_000);
+    Date.now = originalNow;
     globalThis.fetch = original;
     keys.forEach((key, index) => {
       if (previous[index] === undefined) delete process.env[key];
@@ -1010,33 +1017,43 @@ for (const protocol of ['anthropic', 'openai']) {
   for (const scenario of ['unconfirmed', 'quota', 'checkpoint']) {
     test(`Bun上传诊断 HTTP：${protocol} ${scenario} 保留状态、退避和原因`, async () => {
       await withUploadDiagnosticsFixture(async (f) => {
-        if (scenario === 'checkpoint') process.env.DENO_DEPLOYMENT_ID = 'fixture-deployment';
-        f.mock((body: any) => {
-          if (scenario === 'quota') return new Response(
-            'data: ' + JSON.stringify({ code: 1135, msg: 'Please try again after 1 minutes.' }) + '\n\n',
-            { headers: { 'content-type': 'text/event-stream' } });
-          const part = body.multi_content[0].text.match(/^以下是当前任务上下文片段(\d+)\/(\d+)/);
-          return f.sse(body, scenario === 'unconfirmed' ? '合成私密普通答案。'.repeat(150) : `已记住${part?.[1]}/2`, 'p');
-        });
-        const req = scenario === 'quota'
-          ? { model: 'deepseek-v4-flash', stream: true, messages: [{ role: 'user' as const, content: crypto.randomUUID() }] }
-          : { ...f.request(), stream: scenario !== 'checkpoint' };
-        let response: Response;
-        if (protocol === 'anthropic') response = await controllerResponse(req, 'upload-bun-client', createRequestLogContext(req));
-        else {
-          const { default: router } = await import('../src/routes/protocols');
-          response = await router.request('/v1/chat/completions', { method: 'POST',
-            headers: { 'content-type': 'application/json', 'x-api-key': 'upload-bun-client' },
-            body: JSON.stringify({ model: req.model, stream: req.stream,
-              messages: [...(req.system ? [{ role: 'system', content: req.system }] : []), ...req.messages] }) });
+        const originalNow = Date.now;
+        let elapsed = 0;
+        if (scenario === 'checkpoint') {
+          process.env.DENO_DEPLOYMENT_ID = 'fixture-deployment';
+          Date.now = () => originalNow() + elapsed;
         }
-        expect(response.status).toBe(scenario === 'unconfirmed' ? 502 : 429);
-        expect(response.headers.get('retry-after')).toBe(scenario === 'unconfirmed' ? null : scenario === 'quota' ? '60' : '1');
-        const json = await response.json();
-        const code = protocol === 'openai' ? json.error.details?.code : json.error.code;
-        expect(code).toBe(scenario === 'unconfirmed' ? 'context_unconfirmed' : scenario === 'quota' ? 'sider_1135' : 'context_checkpoint');
-        expect(JSON.stringify(f.logs)).not.toContain('合成私密普通答案');
-        expect(JSON.stringify(f.logs)).not.toContain('upload-bun-fixture');
+        try {
+          f.mock((body: any) => {
+            if (scenario === 'quota') return new Response(
+              'data: ' + JSON.stringify({ code: 1135, msg: 'Please try again after 1 minutes.' }) + '\n\n',
+              { headers: { 'content-type': 'text/event-stream' } });
+            const part = body.multi_content[0].text.match(/^以下是当前任务上下文片段(\d+)\/(\d+)/);
+            if (scenario === 'checkpoint' && part?.[1] === '2') elapsed = 4500;
+            return f.sse(body, scenario === 'unconfirmed' ? '合成私密普通答案。'.repeat(150) : `已记住${part?.[1]}/2`, 'p');
+          });
+          const req = scenario === 'quota'
+            ? { model: 'deepseek-v4-flash', stream: true, messages: [{ role: 'user' as const, content: crypto.randomUUID() }] }
+            : { ...f.request(), stream: scenario !== 'checkpoint' };
+          let response: Response;
+          if (protocol === 'anthropic') response = await controllerResponse(req, 'upload-bun-client', createRequestLogContext(req));
+          else {
+            const { default: router } = await import('../src/routes/protocols');
+            response = await router.request('/v1/chat/completions', { method: 'POST',
+              headers: { 'content-type': 'application/json', 'x-api-key': 'upload-bun-client' },
+              body: JSON.stringify({ model: req.model, stream: req.stream,
+                messages: [...(req.system ? [{ role: 'system', content: req.system }] : []), ...req.messages] }) });
+          }
+          expect(response.status).toBe(scenario === 'unconfirmed' ? 502 : 429);
+          expect(response.headers.get('retry-after')).toBe(scenario === 'unconfirmed' ? null : scenario === 'quota' ? '60' : '1');
+          const json = await response.json();
+          const code = protocol === 'openai' ? json.error.details?.code : json.error.code;
+          expect(code).toBe(scenario === 'unconfirmed' ? 'context_unconfirmed' : scenario === 'quota' ? 'sider_1135' : 'context_checkpoint');
+          expect(JSON.stringify(f.logs)).not.toContain('合成私密普通答案');
+          expect(JSON.stringify(f.logs)).not.toContain('upload-bun-fixture');
+        } finally {
+          Date.now = originalNow;
+        }
       });
     });
   }

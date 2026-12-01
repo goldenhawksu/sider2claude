@@ -74,10 +74,10 @@ Deno.test('OpenAI Chat 请求会转换为 Anthropic Messages 请求', () => {
   assertEquals((assistantContent[1] as { name?: string }).name, 'lookup');
 
   assertEquals(request.messages[2]?.role, 'user');
-  assertEquals(
-    request.messages[2]?.content,
-    '[tool_result] tool_call_id=call_1\ntool result',
-  );
+  const resultContent = request.messages[2]?.content;
+  assertArray(resultContent);
+  assertEquals((resultContent[0] as { tool_use_id?: string }).tool_use_id, 'call_1');
+  assertEquals((resultContent[0] as { content?: string }).content, 'tool result');
   assertEquals(request.max_tokens, 256);
   assertEquals(request.stream, true);
   assertEquals(request.tools?.[0]?.name, 'lookup');

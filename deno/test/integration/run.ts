@@ -30,6 +30,7 @@ import { suite as siderController } from './suites/14-sider-controller.ts';
 import { suite as contextWindow } from './suites/15-context-window.ts';
 import { suite as controllerContext } from './suites/16-controller-context.ts';
 import { suite as controllerStats } from './suites/17-controller-stats.ts';
+import { suite as hermesCompatibility } from './suites/18-hermes-compatibility.ts';
 
 const ALL_SUITES: Suite[] = [
   infrastructure,
@@ -46,7 +47,7 @@ const ALL_SUITES: Suite[] = [
   longToolRequest,
   writeIntegrity,
   ...(Deno.env.get('E2E_CONTROLLER') === 'true'
-    ? [siderController, contextWindow, controllerContext, controllerStats]
+    ? [siderController, contextWindow, controllerContext, controllerStats, hermesCompatibility]
     : []),
 ];
 

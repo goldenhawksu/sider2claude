@@ -44,7 +44,8 @@ const tools = [
     input_schema: { type: 'object', properties: { url: { type: 'string' } }, required: ['url'] },
   },
 ];
-const models = ['claude-opus-5.5', 'claude-sonnet-5.5'];
+const selectedModel = Deno.env.get('E2E_LIVE_MODEL')?.trim();
+const models = selectedModel ? [selectedModel] : ['claude-opus-5.5', 'claude-sonnet-5.5'];
 export const suite: Suite = {
   id: '14',
   title: 'Sider主控真实工具循环、长正文及上下文登记',
@@ -386,7 +387,13 @@ export const suite: Suite = {
             role: 'user',
             content: `读取C:/isolated/${crypto.randomUUID()}/config.json并根据结果报告port。`,
           }];
-          const request = { model: models[0], tools, messages, max_tokens: 2048 };
+          const request = {
+            model: models[0],
+            tools,
+            messages,
+            max_tokens: 2048,
+            tool_choice: { type: 'tool', name: 'Read' },
+          };
           const first = await api.post('/v1/messages', request);
           assertStatus(first, 200);
           const call = toolUseOf(first.json);
@@ -395,7 +402,11 @@ export const suite: Suite = {
             role: 'user',
             content: [{ type: 'tool_result', tool_use_id: call.id, content: '{"port":19987}' }],
           });
-          const next = await second.post('/v1/messages', { ...request, messages });
+          const next = await second.post('/v1/messages', {
+            ...request,
+            messages,
+            tool_choice: { type: 'none' },
+          });
           assertStatus(next, 200);
           assertEquals(next.json.stop_reason, 'end_turn');
           assertTrue(textOf(next.json).includes('19987'), '另一进程恢复工具反馈');

@@ -7,6 +7,9 @@ import {
   type TestContext,
 } from '../harness.ts';
 
+const selectedModel = Deno.env.get('E2E_LIVE_MODEL')?.trim();
+const models = selectedModel ? [selectedModel] : ['claude-opus-5.5', 'claude-sonnet-5.5'];
+
 export const suite: Suite = {
   id: '17',
   title: 'P0主控流式接管及生产统计口径',
@@ -73,7 +76,7 @@ export const suite: Suite = {
         return '状态、看板及JSON一致；新增调用计数独立于旧统计及采样明细';
       },
     },
-    ...['claude-opus-5.5', 'claude-sonnet-5.5'].map((model) => ({
+    ...models.map((model) => ({
       name: `${model}：真实SSE Read→Write→完成，文件字节保真与重放计数正确`,
       async run({ api }: TestContext) {
         const directory = await Deno.makeTempDir({ dir: '.runtime', prefix: 'p0-e2e-' });

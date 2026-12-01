@@ -14,7 +14,7 @@ import {
   UpstreamLimited,
 } from '../harness.ts';
 
-const MODEL = 'gemini-3.8-flash';
+const MODEL = Deno.env.get('E2E_LIVE_MODEL')?.trim() || 'gemini-3.8-flash';
 
 export const suite: Suite = {
   id: '08',

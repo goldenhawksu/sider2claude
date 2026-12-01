@@ -25,9 +25,10 @@ export const suite: Suite = {
       );
       // 部署环境的非流式主控总期限约 70 秒，长写必须走流式（Claude Code 的实际形态）。
       const response = await api.sse('/v1/messages', {
-        model: 'claude-opus-5.5',
+        model: Deno.env.get('E2E_LIVE_MODEL') || 'claude-opus-5.5',
         max_tokens: 8192,
         stream: true,
+        tool_choice: { type: 'tool', name: 'Write' },
         tools: [{
           name: 'Write',
           description: 'Write the exact given content to file_path without changing it.',

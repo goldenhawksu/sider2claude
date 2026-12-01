@@ -1,0 +1,22 @@
+model:
+  default: gpt-6.1-terra
+  provider: sider
+  # Hermes 0.21 启动校验要求至少 64K；此值不是上游窗口承诺。
+  context_length: 65536
+
+providers:
+  sider:
+    base_url: https://YOUR_PROXY_HOST/v1
+    api_key: YOUR_PROXY_AUTH_TOKEN
+    api_mode: chat_completions
+
+agent:
+  max_turns: 50
+  reasoning_effort: none
+
+compression:
+  enabled: true
+  # 使用保守的工作预算，及时压缩，不等到配置的窗口上限。
+  threshold_tokens: 24000
+  protect_last_n: 6
+  protect_first_n: 1

@@ -419,20 +419,32 @@ for (const protocol of ['anthropic', 'openai'] as const) {
     });
   });
 
-  Deno.test(`上传诊断 HTTP：${protocol} 登记检查点429保持原续传语义并可辨识`, async () => {
+  Deno.test(`上传诊断 HTTP：${protocol} 预算检查点429保持续传语义并可辨识`, async () => {
     await fixture(async (f) => {
       Deno.env.set('DENO_DEPLOYMENT_ID', 'fixture-deployment');
-      f.mock((body) => sse(body, `已记住${part(body)}/2`, `p${part(body)}`));
-      const response = await sendProtocol({ ...request(), stream: false }, protocol);
-      equal(response.status, 429);
-      equal(response.headers.get('retry-after'), '1');
-      const json = await response.json();
-      equal(
-        protocol === 'openai' ? json.error.details?.code : json.error.code,
-        'context_checkpoint',
-      );
-      equal(json.error.message.includes('上下文登记进度2/2'), true);
-      equal(Object.values((await f.checkpoint()).uploads ?? {}), [2]);
+      const originalNow = Date.now;
+      let elapsed = 0;
+      Date.now = () => originalNow() + elapsed;
+      try {
+        f.mock((body) => {
+          const index = part(body);
+          if (index === 2) elapsed = 4500;
+          return sse(body, index ? `已记住${index}/2` : '恢复后的回答', `p${index}`);
+        });
+        const response = await sendProtocol({ ...request(), stream: false }, protocol);
+        equal(response.status, 429);
+        equal(response.headers.get('retry-after'), '1');
+        const json = await response.json();
+        equal(protocol === 'openai' ? json.error.details?.code : json.error.code,
+          'context_checkpoint');
+        equal(json.error.message.includes('上下文登记进度2/2'), true);
+        equal(Object.values((await f.checkpoint()).uploads ?? {}), [2]);
+      } finally {
+        const { siderAccountId } = await import('../src/utils/sider-accounts.ts');
+        await f.store.write(`pace:${await siderAccountId('fixture-account')}:deepseek-v4-flash`,
+          { nextAt: 0, gapMs: 0 }, 60_000);
+        Date.now = originalNow;
+      }
     });
   });
 

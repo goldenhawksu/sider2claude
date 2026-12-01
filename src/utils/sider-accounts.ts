@@ -26,6 +26,7 @@ export interface SiderAccount {
 export async function getSiderAccounts(): Promise<SiderAccount[]> {
   const tokens: string[] = [];
   const primary = getEnv('SIDER_AUTH_TOKEN').trim();
+  const primaryIdentity = primary ? tokenAccountIdentity(primary) : undefined;
   if (primary) tokens.push(primary);
   for (let index = 1; index <= MAX_SIDER_ACCOUNTS; index++) {
     const token = getEnv(`SIDER_AUTH_TOKEN_${index}`).trim();
@@ -35,13 +36,15 @@ export async function getSiderAccounts(): Promise<SiderAccount[]> {
   const seen = new Set<string>();
   const accounts: SiderAccount[] = [];
   for (const token of tokens) {
+    const exp = tokenClaims(token)?.exp;
+    if (typeof exp === 'number' && exp * 1000 <= Date.now()) continue;
     // 同一个 Sider 账号可能有多个 token（重新登录即换 token），但并发与额度按
     // 账号计：实测两枚同 user_id 的 token 并发仍返回 1101。按账号身份归并，
     // 既避免把同一账号当成两路并发，也让 token 轮换不影响任务绑定。
     const identity = tokenAccountIdentity(token);
     if (seen.has(identity)) continue;
     seen.add(identity);
-    accounts.push({ id: await accountId(identity), token, primary: token === primary });
+    accounts.push({ id: await accountId(identity), token, primary: identity === primaryIdentity });
     if (accounts.length >= MAX_SIDER_ACCOUNTS) break;
   }
   return accounts;
@@ -53,21 +56,21 @@ export async function siderAccountId(token: string): Promise<string> {
 }
 
 function tokenAccountIdentity(token: string): string {
-  const parts = token.split('.');
-  const payload = parts.length >= 2 ? parts[1] : undefined;
-  if (payload) {
-    try {
-      const normalized = payload.replace(/-/g, '+').replace(/_/g, '/');
-      const padded = normalized + '='.repeat((4 - (normalized.length % 4)) % 4);
-      const claims = JSON.parse(atob(padded)) as { user_id?: unknown };
-      if (typeof claims.user_id === 'string' || typeof claims.user_id === 'number') {
-        return `user:${claims.user_id}`;
-      }
-    } catch {
-      // 非 JWT 或载荷不可解析时退回 token 本身。
-    }
+  const id = tokenClaims(token)?.user_id;
+  return typeof id === 'string' || typeof id === 'number' ? `user:${id}` : `token:${token}`;
+}
+
+function tokenClaims(token: string): { user_id?: unknown; exp?: unknown } | undefined {
+  try {
+    const payload = token.split('.')[1];
+    if (!payload) return undefined;
+    const normalized = payload.replace(/-/g, '+').replace(/_/g, '/');
+    const claims = JSON.parse(atob(normalized + '='.repeat((4 - normalized.length % 4) % 4)));
+    return claims && typeof claims === 'object' ? claims : undefined;
+  } catch {
+    // 不透明凭证由上游鉴权，本地只排除明确声明已过期的 JWT。
+    return undefined;
   }
-  return `token:${token}`;
 }
 
 async function accountId(identity: string): Promise<string> {

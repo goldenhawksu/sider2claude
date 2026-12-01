@@ -844,7 +844,11 @@ export function isValidWriteInput(input: unknown): boolean {
  * 不在这里靠猜去砍。
  */
 export function buildToolContract(tools: AnthropicRequest['tools']): string {
-  return `You have access to these tools:
+  return `The client executes the following tools and returns tool_result.
+You only choose the next client operation using this text protocol.
+Do not claim local file/network access or completion before a successful tool_result.
+
+Available client tools:
 
 ${JSON.stringify(tools ?? [])}
 

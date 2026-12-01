@@ -44,7 +44,11 @@ protocolRouter.post('/v1/chat/completions', async (c) => {
     const response = await dispatchAnthropic(c, request);
 
     if (request.stream) {
-      return mapAnthropicStreamToOpenAIChat(response, request.model);
+      return mapAnthropicStreamToOpenAIChat(
+        response,
+        request.model,
+        body.stream_options?.include_usage === true,
+      );
     }
 
     return await mapJsonResponse(
@@ -153,7 +157,17 @@ async function mapJsonResponse(
 }
 
 function copySessionHeaders(from: Response, to: Response): void {
-  for (const key of ['x-conversation-id', 'x-assistant-message-id', 'x-user-message-id']) {
+  for (
+    const key of [
+      'x-conversation-id',
+      'x-assistant-message-id',
+      'x-user-message-id',
+      'x-request-id',
+      'x-request-hash',
+      'x-backend-used',
+      'x-sider-controller',
+    ]
+  ) {
     const value = from.headers.get(key);
     if (value) {
       to.headers.set(key, value);
@@ -248,74 +262,103 @@ function toGeminiModel(model: ModelInfo): Record<string, unknown> {
 function mapAnthropicStreamToOpenAIChat(
   response: Response,
   model: string,
+  includeUsage = false,
 ): Response | Promise<Response> {
   const id = `chatcmpl_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
   const created = Math.floor(Date.now() / 1000);
+  const tools = new Map<number, { index: number; hasArguments: boolean }>();
+  let inputTokens = 0, outputTokens = 0, failed = false;
 
   return mapAnthropicSse(response, {
     errorFormat: 'openai',
     onEvent(event, send) {
+      const chunk = (delta: Record<string, unknown>, finishReason: string | null = null) =>
+        send({
+          id,
+          object: 'chat.completion.chunk',
+          created,
+          model,
+          choices: [{ index: 0, delta, finish_reason: finishReason }],
+        });
+      const usage = event.usage as { input_tokens?: number; output_tokens?: number } | undefined;
+      if (usage?.input_tokens !== undefined) inputTokens = usage.input_tokens;
+      if (usage?.output_tokens !== undefined) outputTokens = usage.output_tokens;
       if (event.type === 'message_start') {
-        send({
-          id,
-          object: 'chat.completion.chunk',
-          created,
-          model,
-          choices: [{ index: 0, delta: { role: 'assistant' }, finish_reason: null }],
-        });
+        const message = event.message as { usage?: { input_tokens?: number } } | undefined;
+        inputTokens = message?.usage?.input_tokens ?? 0;
+        chunk({ role: 'assistant' });
         return;
       }
-
-      const delta = event.delta as { type?: string; text?: string; thinking?: string } | undefined;
-      if (event.type === 'content_block_delta' && delta?.type === 'text_delta' && delta.text) {
-        send({
-          id,
-          object: 'chat.completion.chunk',
-          created,
-          model,
-          choices: [{ index: 0, delta: { content: delta.text }, finish_reason: null }],
-        });
-        return;
-      }
-
-      if (
-        event.type === 'content_block_delta' && delta?.type === 'thinking_delta' && delta.thinking
-      ) {
-        send({
-          id,
-          object: 'chat.completion.chunk',
-          created,
-          model,
-          choices: [{
-            index: 0,
-            delta: { reasoning_content: delta.thinking },
-            finish_reason: null,
+      const block = event.content_block as
+        | { type?: string; id?: string; name?: string; input?: Record<string, unknown> }
+        | undefined;
+      const blockIndex = Number(event.index ?? 0);
+      if (event.type === 'content_block_start' && block?.type === 'tool_use') {
+        const args = block.input && Object.keys(block.input).length
+          ? JSON.stringify(block.input)
+          : '';
+        const state = { index: tools.size, hasArguments: !!args };
+        tools.set(blockIndex, state);
+        chunk({
+          tool_calls: [{
+            index: state.index,
+            id: block.id,
+            type: 'function',
+            function: { name: block.name, arguments: args },
           }],
         });
         return;
       }
-
-      if (event.type === 'message_delta') {
-        const stopReason =
-          (event.delta as { stop_reason?: AnthropicResponse['stop_reason'] } | undefined)
-            ?.stop_reason;
+      const delta = event.delta as {
+        type?: string;
+        text?: string;
+        thinking?: string;
+        partial_json?: string;
+        stop_reason?: AnthropicResponse['stop_reason'];
+      } | undefined;
+      if (event.type === 'content_block_delta') {
+        if (delta?.type === 'text_delta' && delta.text) chunk({ content: delta.text });
+        if (delta?.type === 'thinking_delta' && delta.thinking) {
+          chunk({ reasoning_content: delta.thinking });
+        }
+        const state = tools.get(blockIndex);
+        if (delta?.type === 'input_json_delta' && state && delta.partial_json) {
+          state.hasArguments = true;
+          chunk({
+            tool_calls: [{ index: state.index, function: { arguments: delta.partial_json } }],
+          });
+        }
+        return;
+      }
+      if (event.type === 'content_block_stop') {
+        const state = tools.get(blockIndex);
+        if (state && !state.hasArguments) {
+          state.hasArguments = true;
+          chunk({ tool_calls: [{ index: state.index, function: { arguments: '{}' } }] });
+        }
+        return;
+      }
+      if (event.type === 'message_delta' && delta?.stop_reason !== undefined && !failed) {
+        chunk({}, openAIFinishReason(delta.stop_reason));
+        return;
+      }
+      if (event.type === 'message_stop' && includeUsage && !failed) {
         send({
           id,
           object: 'chat.completion.chunk',
           created,
           model,
-          choices: [{
-            index: 0,
-            delta: {},
-            finish_reason: openAIFinishReason(stopReason),
-          }],
+          choices: [],
+          usage: {
+            prompt_tokens: inputTokens,
+            completion_tokens: outputTokens,
+            total_tokens: inputTokens + outputTokens,
+          },
         });
         return;
       }
-
-      // 上游失败在 Anthropic 流里是 error 事件；丢弃它会让 OpenAI 客户端
-      // 只收到空 chunk 流 + [DONE]，无法得知限流或故障。
       if (event.type === 'error') {
+        failed = true;
         const err = event.error as
           | { type?: string; message?: string; retry_after?: number; code?: string }
           | undefined;
@@ -518,7 +561,7 @@ function mapAnthropicSse(response: Response, mapper: SseMapper): Response | Prom
     },
   });
 
-  return new Response(stream, {
+  const mapped = new Response(stream, {
     headers: {
       'Content-Type': 'text/event-stream; charset=utf-8',
       'Cache-Control': 'no-cache, no-store, must-revalidate',
@@ -528,6 +571,8 @@ function mapAnthropicSse(response: Response, mapper: SseMapper): Response | Prom
       'X-Accel-Buffering': 'no',
     },
   });
+  copySessionHeaders(response, mapped);
+  return mapped;
 }
 
 function processSseBuffer(

@@ -23,7 +23,7 @@ export const suite: Suite = {
           '现在只使用 Read 工具读取 /repo/long-source.md，禁止调用其他工具，也不要复述历史。',
       });
       const response = await api.post('/v1/messages', {
-        model: 'claude-opus-5.5',
+        model: Deno.env.get('E2E_LIVE_MODEL') || 'claude-opus-5.5',
         max_tokens: 4096,
         messages,
         tools: Array.from(
@@ -42,7 +42,7 @@ export const suite: Suite = {
         ),
       });
       assertStatus(response, 200);
-      assertAnthropicMessage(response.json, 'claude-opus-5.5');
+      assertAnthropicMessage(response.json, Deno.env.get('E2E_LIVE_MODEL') || 'claude-opus-5.5');
       const tool = toolUseOf(response.json);
       assertEquals(tool?.name, 'Read', '长历史请求正确选择客户端工具');
       assertIncludes(JSON.stringify(tool.input), '/repo/long-source.md', '工具参数完整');

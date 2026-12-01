@@ -1,6 +1,7 @@
 import { mapModelName } from '../config/models.ts';
 import { controllerRoutingStatus, resolveControllerRoutingStatus } from '../config/backends.ts';
 import { getEnv } from '../utils/env.ts';
+import { estimateRequestTokens } from '../utils/token-estimate.ts';
 /**
  * Messages API 混合路由。
  *
@@ -606,9 +607,8 @@ messagesRouter.post('/count_tokens', async (c: Context) => {
       );
     }
 
-    const totalLength = JSON.stringify(body.messages || []).length;
     return c.json({
-      input_tokens: Math.ceil(totalLength / 4),
+      input_tokens: estimateRequestTokens(body),
     });
   } catch (error) {
     console.error('Token count error:', error);
