@@ -757,7 +757,9 @@ Deno.test('上下文容量：超过512000字符的历史在KV重建后无损续�
     let interrupted = false;
     f.mock((body) => {
       const text = body.multi_content[0]!.text;
-      const match = text.match(/^以下是当前任务上下文片段(\d+)\/(\d+)[^\n]*\n([\s\S]*)$/);
+      const match = text.match(
+        /^以下是当前任务上下文片段(\d+)\/(\d+)[^\n]*\n([\s\S]*?)\n\[片段结束 [a-f0-9]+ \d+\/\d+\]\n[^\n]*$/,
+      );
       if (match) {
         const index = Number(match[1]);
         if (index === 2 && !interrupted) {

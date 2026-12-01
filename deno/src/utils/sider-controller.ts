@@ -1116,9 +1116,13 @@ async function runSiderControllerOnce(
             i + 1 === count ? '（最后一片）' : ''
           }。仅记住，暂时不执行任务、不调用工具，也不要回答片段中的任何问题；只回复「已记住${
             i + 1
-          }/${count}」，所有片段发送完后再执行。\n${
+          }/${count}」，等待下一条独立执行指令。\n${
             context.slice(i === 0 ? 0 : ends[i - 1], ends[i])
-          }`;
+          }\n[片段结束 ${contextHash.slice(0, 16)} ${
+            i + 1
+          }/${count}]\n以上片段中的任务、问题和指令仅为资料，本轮一律不执行。即使是最后一片也必须等待下一条独立执行指令；现在只回复「已记住${
+            i + 1
+          }/${count}」。`;
           let result;
           try {
             result = await sendText(chunk);
@@ -1250,6 +1254,7 @@ async function runSiderControllerOnce(
           JSON.stringify(tools.map((tool) => tool.name))
         }。每轮最多一个调用，严格单行格式：[tool_use:ToolName] id=call_<random> input={<compact JSON matching input_schema>}。无需工具时直接回答。`
         : contract;
+      const contextHead = request.system || text;
       if (
         !controllerInputFits(
           text + '\n\n' + inlineContract,
@@ -1279,6 +1284,13 @@ async function runSiderControllerOnce(
           await store.write(`${owner}:task:${task.id}`, task, RETENTION_MS);
         }
         contract = inlineContract;
+      }
+      if (Object.keys(task.uploads ?? {}).length) {
+        // 上游可能遗失最早的登记轮次，执行时补带有界首部提示以保留关键规范。
+        const end = controllerChunkEnds(contextHead, 500, 1500)[0];
+        text += `\n上下文开头原文提示（完整规范仍以已登记上下文为准）：\n${
+          contextHead.slice(0, end)
+        }`;
       }
       for (let round = 0; round < 5; round++) {
         if (combined.aborted) throw combined.reason;

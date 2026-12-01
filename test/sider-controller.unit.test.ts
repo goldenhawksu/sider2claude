@@ -290,7 +290,7 @@ test('Bun长会话：超过16分片完整登记，中断后追加继续仍保留
         const body = JSON.parse(String(init?.body));
         const text = body.multi_content[0].text;
         expect(text.length).toBeLessThanOrEqual(3000);
-        const part = text.match(/^以下是当前任务上下文片段(\d+)\/(\d+)[^\n]*\n([\s\S]*)$/);
+        const part = text.match(/^以下是当前任务上下文片段(\d+)\/(\d+)[^\n]*\n([\s\S]*?)\n\[片段结束 [a-f0-9]+ \d+\/\d+\]\n[^\n]*$/);
         let reply: string;
         if (part) {
           const index = Number(part[1]);
@@ -351,7 +351,7 @@ for (const stream of [false, true]) {
         f.mock((body: any) => {
           const text = body.multi_content[0].text;
           expect(text.length).toBeLessThanOrEqual(3000);
-          const part = text.match(/^以下是当前任务上下文片段(\d+)\/(\d+)[^\n]*\n([\s\S]*)$/);
+          const part = text.match(/^以下是当前任务上下文片段(\d+)\/(\d+)[^\n]*\n([\s\S]*?)\n\[片段结束 [a-f0-9]+ \d+\/\d+\]\n[^\n]*$/);
           if (part) {
             expect(Number(part[1])).toBe(chunks.length + 1);
             if (chunks.length) expect(body.parent_message_id).toBe(`capacity-${chunks.length}`);
@@ -403,7 +403,7 @@ test('Bun部署期限：预算不足时保存进度，追加继续保持原文�
     globalThis.fetch = ((_url, init) => {
       const body = JSON.parse(String(init?.body));
       const text = body.multi_content[0].text;
-      const part = text.match(/^以下是当前任务上下文片段(\d+)\/(\d+)[^\n]*\n([\s\S]*)$/);
+      const part = text.match(/^以下是当前任务上下文片段(\d+)\/(\d+)[^\n]*\n([\s\S]*?)\n\[片段结束 [a-f0-9]+ \d+\/\d+\]\n[^\n]*$/);
       now += ++inRequest === 2 ? 63_000 : 1;
       if (part) {
         const index = Number(part[1]);

@@ -1020,7 +1020,7 @@ Deno.test('主控上下文登记：末片回复「已了解全部内容」时继
   const chunks: string[] = [];
   await appWithMock((body) => {
     const text = body.multi_content[0].text;
-    const part = text.match(/^(以下是当前任务上下文片段(\d+)\/(\d+)[^\n]*)\n([\s\S]*)$/);
+    const part = text.match(/^(以下是当前任务上下文片段(\d+)\/(\d+)[^\n]*)\n([\s\S]*?)\n\[片段结束 [a-f0-9]+ \d+\/\d+\]\n[^\n]*$/);
     if (part) {
       headers.push(part[1]!);
       chunks.push(part[4]!);
@@ -1364,7 +1364,7 @@ Deno.test('主控长会话：超过16分片且远小于32MB的SVG历史完整登
   await appWithMock((body) => {
     const text = body.multi_content[0].text;
     equal(text.length <= 6000, true);
-    const part = text.match(/^以下是当前任务上下文片段(\d+)\/(\d+)[^\n]*\n([\s\S]*)$/);
+    const part = text.match(/^以下是当前任务上下文片段(\d+)\/(\d+)[^\n]*\n([\s\S]*?)\n\[片段结束 [a-f0-9]+ \d+\/\d+\]\n[^\n]*$/);
     if (part) {
       equal(Number(part[1]), chunks.length + 1);
       expectedCount = Number(part[2]);
@@ -1412,7 +1412,7 @@ Deno.test('主控长会话：上传中断后追加请继续，先续传原始尾
   };
   await appWithMock((body) => {
     const text = body.multi_content[0].text;
-    const part = text.match(/^以下是当前任务上下文片段(\d+)\/(\d+)[^\n]*\n([\s\S]*)$/);
+    const part = text.match(/^以下是当前任务上下文片段(\d+)\/(\d+)[^\n]*\n([\s\S]*?)\n\[片段结束 [a-f0-9]+ \d+\/\d+\]\n[^\n]*$/);
     if (part) {
       const index = Number(part[1]);
       total = Number(part[2]);
@@ -1470,7 +1470,7 @@ for (const stream of [false, true]) {
       await appWithMock((body) => {
         const text = body.multi_content[0].text;
         equal(text.length <= 6000, true);
-        const part = text.match(/^以下是当前任务上下文片段(\d+)\/(\d+)[^\n]*\n([\s\S]*)$/);
+        const part = text.match(/^以下是当前任务上下文片段(\d+)\/(\d+)[^\n]*\n([\s\S]*?)\n\[片段结束 [a-f0-9]+ \d+\/\d+\]\n[^\n]*$/);
         if (part) {
           equal(Number(part[1]), chunks.length + 1);
           if (chunks.length) equal(body.parent_message_id, `capacity-${chunks.length}`);
@@ -1520,7 +1520,7 @@ Deno.test('主控部署期限：预算不足保存进度，追加继续仍续传
   try {
     await appWithMock((body) => {
       const text = body.multi_content[0].text;
-      const part = text.match(/^以下是当前任务上下文片段(\d+)\/(\d+)[^\n]*\n([\s\S]*)$/);
+      const part = text.match(/^以下是当前任务上下文片段(\d+)\/(\d+)[^\n]*\n([\s\S]*?)\n\[片段结束 [a-f0-9]+ \d+\/\d+\]\n[^\n]*$/);
       // 模拟本次第二次调用耗时很长；下一次请求重新获得自己的执行预算。
       now += ++inRequest === 2 ? 63_000 : 1;
       if (part) {

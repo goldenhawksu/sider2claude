@@ -248,6 +248,35 @@ test('Hermes：过期主凭证不遮蔽同账号有效凭证并保留主账号�
   });
 });
 
+test('Hermes：多片登记后的执行请求保留首部规范且不拆开emoji', async () => {
+  const marker = crypto.randomUUID();
+  const system = marker + 'x'.repeat(499 - marker.length) + '😀\n' + '完整中文规范。'.repeat(5000);
+  const bigTool = { ...tool, function: { ...tool.function,
+    description: '工具说明。'.repeat(1500) } };
+  let uploads = 0;
+  await fixture((body, index) => {
+    const text = body.multi_content[0]!.text;
+    const match = text.match(/^以下是当前任务上下文片段(\d+)\/(\d+)/);
+    if (match) uploads++;
+    else {
+      check(uploads > 6, '未覆盖超过六片的登记');
+      check(text.includes(marker), '执行请求丢失首部规范提示');
+      for (const character of text) {
+        const point = character.codePointAt(0)!;
+        check(point < 0xD800 || point > 0xDFFF, '首部提示拆开emoji');
+      }
+    }
+    return upstream(body, match ? '已记住' + match[1] + '/' + match[2]
+      : '[tool_use:terminal] id=remote input={"command":"read"}', 'p' + index);
+  }, async (router, client) => {
+    const response = await send(router, client, {
+      model, messages: [{ role: 'system', content: system }, ...messages()], tools: [bigTool],
+    });
+    equal(response.status, 200);
+    equal((await response.json()).choices[0].message.tool_calls[0].function.name, 'terminal');
+  });
+});
+
 test('Hermes：大型工具契约复用时中等工具结果无需再次分片', async () => {
   const bigTool = { ...tool, function: { ...tool.function,
     description: '工具说明。'.repeat(1500) } };
@@ -295,7 +324,7 @@ test('Hermes：UTF8字节限额分片保留中文和完整emoji', async () => {
       const point = character.codePointAt(0)!;
       check(point < 0xD800 || point > 0xDFFF, '分片产生孤立代理项');
     }
-    const match = text.match(/^以下是当前任务上下文片段(\d+)\/(\d+)[^\n]*\n([\s\S]*)$/);
+    const match = text.match(/^以下是当前任务上下文片段(\d+)\/(\d+)[^\n]*\n([\s\S]*?)\n\[片段结束 [a-f0-9]+ \d+\/\d+\]\n[^\n]*$/);
     if (match) parts.push(match[3]!);
     return upstream(body, match ? '已记住' + match[1] + '/' + match[2] : '字节验证完成',
       'p' + index);
@@ -317,7 +346,7 @@ test('Hermes：片长变化续传从完整原文重分片而不跳过内容', as
   const resumed: string[] = [];
   await fixture((request, index) => {
     const match = request.multi_content[0]!.text.match(
-      /^以下是当前任务上下文片段(\d+)\/(\d+)[^\n]*\n([\s\S]*)$/,
+      /^以下是当前任务上下文片段(\d+)\/(\d+)[^\n]*\n([\s\S]*?)\n\[片段结束 [a-f0-9]+ \d+\/\d+\]\n[^\n]*$/,
     );
     if (match && phase === 0 && match[1] === '2') elapsed = 18000;
     if (match && phase === 1) resumed.push(match[3]!);
