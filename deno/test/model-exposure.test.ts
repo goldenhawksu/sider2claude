@@ -89,7 +89,7 @@ Deno.test('model catalog exposes all upstream models for Anthropic/OpenAI discov
   const models = getAllModels();
   const ids = models.map((model) => model.id);
 
-  assertEquals(models.length, 112);
+  assertEquals(models.length, 114);
   for (
     const id of [
       'claude-sonnet-4.6',
@@ -102,7 +102,9 @@ Deno.test('model catalog exposes all upstream models for Anthropic/OpenAI discov
       'gpt-6-sol-think',
       'claude-fable-5.1',
       'claude-opus-5.5',
+      'claude-opus-5.6',
       'claude-sonnet-5.5',
+      'claude-sonnet-5.6',
       'claude-haiku-5.5',
       'gemini-4-argon',
       'gemini-4-argon-think',
@@ -165,7 +167,7 @@ Deno.test('model catalog exposes all upstream models for Anthropic/OpenAI discov
   assertEquals(listResponse.status, 200);
   const list = await listResponse.json() as { data?: Array<{ id?: string }> };
   const listIds = idsFromOpenAIModelList(list);
-  assertEquals(listIds.length, 112);
+  assertEquals(listIds.length, 114);
   assertEquals(listIds.includes('gpt-5.5-think'), true);
   assertEquals(listIds.includes('gemini-3.5-flash'), true);
 
@@ -175,7 +177,15 @@ Deno.test('model catalog exposes all upstream models for Anthropic/OpenAI discov
   assertEquals(detail.id, 'gpt-5.5-think');
   assertEquals(detail.siderModel, 'gpt-5.5-think');
 
-  for (const id of ['gpt-6.2-sol', 'gpt-6.2-astra', 'claude-fable-5.2']) {
+  for (
+    const id of [
+      'gpt-6.2-sol',
+      'gpt-6.2-astra',
+      'claude-fable-5.2',
+      'claude-opus-5.6',
+      'claude-sonnet-5.6',
+    ]
+  ) {
     assertEquals(listIds.includes(id), true);
     const response = await app.request(`/v1/models/${id}`);
     assertEquals(response.status, 200);
@@ -275,11 +285,19 @@ Deno.test('Gemini model discovery exposes every upstream model', async () => {
     assertEquals(listResponse.status, 200);
     const list = await listResponse.json() as { models?: Array<{ name?: string }> };
     const ids = idsFromGeminiModelList(list);
-    assertEquals(ids.length, 112);
+    assertEquals(ids.length, 114);
     assertEquals(ids.includes('gpt-5.5-think'), true);
     assertEquals(ids.includes('gemini-3.5-flash'), true);
 
-    for (const id of ['gpt-6.2-sol', 'gpt-6.2-astra', 'claude-fable-5.2']) {
+    for (
+      const id of [
+        'gpt-6.2-sol',
+        'gpt-6.2-astra',
+        'claude-fable-5.2',
+        'claude-opus-5.6',
+        'claude-sonnet-5.6',
+      ]
+    ) {
       assertEquals(ids.includes(id), true);
       const response = await app.request(`/v1beta/models/${id}`);
       assertEquals(response.status, 200);
@@ -421,7 +439,15 @@ Deno.test('新模型的JSON和SSE请求保持模型名称并直达Sider', async 
       const routes = await import(`../src/routes/messages-hybrid.ts?new=${crypto.randomUUID()}`);
       const app = new Hono();
       app.route('/v1/messages', routes.hybridMessagesRouter);
-      for (const id of ['gpt-6.2-sol', 'gpt-6.2-astra', 'claude-fable-5.2']) {
+      for (
+        const id of [
+          'gpt-6.2-sol',
+          'gpt-6.2-astra',
+          'claude-fable-5.2',
+          'claude-opus-5.6',
+          'claude-sonnet-5.6',
+        ]
+      ) {
         expectedModel = id;
         for (const stream of [false, true]) {
           const model = stream ? `${id}[1m]` : id;
@@ -450,7 +476,7 @@ Deno.test('新模型的JSON和SSE请求保持模型名称并直达Sider', async 
           }
         }
       }
-      assertEquals(calls, 6);
+      assertEquals(calls, 10);
     });
   } finally {
     globalThis.fetch = originalFetch;

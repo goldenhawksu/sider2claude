@@ -43,6 +43,7 @@ const CLAUDE_MODELS: ModelInfo[] = [
   model('claude-opus-5'),
   model('claude-opus-5-think'),
   model('claude-opus-5.5'),
+  model('claude-opus-5.6'),
   model('claude-fable-5.1'),
   model('claude-fable-5.1-think'),
   model('claude-fable-5.2'),
@@ -60,6 +61,7 @@ const CLAUDE_MODELS: ModelInfo[] = [
   model('claude-sonnet-5'),
   model('claude-sonnet-5-think'),
   model('claude-sonnet-5.5'),
+  model('claude-sonnet-5.6'),
 
   // Haiku 系列
   model('claude-3-haiku'),
@@ -76,6 +78,7 @@ const CLAUDE_MODELS: ModelInfo[] = [
 // 实测被 Sider 以 `1000: invalid model` 拒绝，故未收录。
 // 2026-11-27 直连验证增补 gpt-6.2-sol、gpt-6.2-astra、claude-fable-5.2；
 // gemini-4-hydrogen 与 gemini-4-neon 同日被以 invalid model 拒绝，未收录。
+// 2026-12-26 直连验证增补 claude-opus-5.6、claude-sonnet-5.6；同步参考时保留。
 const SIDER_UPSTREAM_MODELS: string[] = [
   // GPT 系列
   'gpt-4.1',
@@ -134,7 +137,9 @@ const SIDER_UPSTREAM_MODELS: string[] = [
   'claude-haiku-5.5',
   'claude-3.5-haiku',
   'claude-opus-5.5',
+  'claude-opus-5.6',
   'claude-sonnet-5.5',
+  'claude-sonnet-5.6',
   'claude-3.7-sonnet',
   'claude-4-sonnet',
   'claude-3.7-sonnet-think',
