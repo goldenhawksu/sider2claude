@@ -89,7 +89,7 @@ Deno.test('model catalog exposes all upstream models for Anthropic/OpenAI discov
   const models = getAllModels();
   const ids = models.map((model) => model.id);
 
-  assertEquals(models.length, 114);
+  assertEquals(models.length, 116);
   for (
     const id of [
       'claude-sonnet-4.6',
@@ -108,6 +108,8 @@ Deno.test('model catalog exposes all upstream models for Anthropic/OpenAI discov
       'claude-haiku-5.5',
       'gemini-4-argon',
       'gemini-4-argon-think',
+      'gemini-4-hydrogen',
+      'gemini-4-neon',
       'gemini-3.5-flash',
       'gemini-3.8-flash',
       'gemini-3.5-flash-lite-think',
@@ -142,8 +144,6 @@ Deno.test('model catalog exposes all upstream models for Anthropic/OpenAI discov
       'gpt-5.4',
       'gpt-6-astra-think',
       'gemini-2.5-flash',
-      'gemini-4-hydrogen',
-      'gemini-4-neon',
       'gemini-3.7-flash',
       'gemini-3.7-flash-think',
       'deepseek-flash',
@@ -167,7 +167,7 @@ Deno.test('model catalog exposes all upstream models for Anthropic/OpenAI discov
   assertEquals(listResponse.status, 200);
   const list = await listResponse.json() as { data?: Array<{ id?: string }> };
   const listIds = idsFromOpenAIModelList(list);
-  assertEquals(listIds.length, 114);
+  assertEquals(listIds.length, 116);
   assertEquals(listIds.includes('gpt-5.5-think'), true);
   assertEquals(listIds.includes('gemini-3.5-flash'), true);
 
@@ -184,6 +184,8 @@ Deno.test('model catalog exposes all upstream models for Anthropic/OpenAI discov
       'claude-fable-5.2',
       'claude-opus-5.6',
       'claude-sonnet-5.6',
+      'gemini-4-hydrogen',
+      'gemini-4-neon',
     ]
   ) {
     assertEquals(listIds.includes(id), true);
@@ -191,9 +193,6 @@ Deno.test('model catalog exposes all upstream models for Anthropic/OpenAI discov
     assertEquals(response.status, 200);
     assertEquals((await response.json()).siderModel, id);
     assertEquals(mapModelName(`${id.toUpperCase()}[1M]`), id);
-  }
-  for (const id of ['gemini-4-hydrogen', 'gemini-4-neon']) {
-    assertEquals((await app.request(`/v1/models/${id}`)).status, 404);
   }
 
   const removedResponse = await app.request('/v1/models/claude-opus-4.6');
@@ -285,7 +284,7 @@ Deno.test('Gemini model discovery exposes every upstream model', async () => {
     assertEquals(listResponse.status, 200);
     const list = await listResponse.json() as { models?: Array<{ name?: string }> };
     const ids = idsFromGeminiModelList(list);
-    assertEquals(ids.length, 114);
+    assertEquals(ids.length, 116);
     assertEquals(ids.includes('gpt-5.5-think'), true);
     assertEquals(ids.includes('gemini-3.5-flash'), true);
 
@@ -296,15 +295,14 @@ Deno.test('Gemini model discovery exposes every upstream model', async () => {
         'claude-fable-5.2',
         'claude-opus-5.6',
         'claude-sonnet-5.6',
+        'gemini-4-hydrogen',
+        'gemini-4-neon',
       ]
     ) {
       assertEquals(ids.includes(id), true);
       const response = await app.request(`/v1beta/models/${id}`);
       assertEquals(response.status, 200);
       assertEquals((await response.json()).name, `models/${id}`);
-    }
-    for (const id of ['gemini-4-hydrogen', 'gemini-4-neon']) {
-      assertEquals((await app.request(`/v1beta/models/${id}`)).status, 404);
     }
 
     const detailResponse = await app.request('/v1beta/models/gpt-5.5-think');
@@ -446,6 +444,8 @@ Deno.test('新模型的JSON和SSE请求保持模型名称并直达Sider', async 
           'claude-fable-5.2',
           'claude-opus-5.6',
           'claude-sonnet-5.6',
+          'gemini-4-hydrogen',
+          'gemini-4-neon',
         ]
       ) {
         expectedModel = id;
@@ -476,7 +476,7 @@ Deno.test('新模型的JSON和SSE请求保持模型名称并直达Sider', async 
           }
         }
       }
-      assertEquals(calls, 10);
+      assertEquals(calls, 14);
     });
   } finally {
     globalThis.fetch = originalFetch;

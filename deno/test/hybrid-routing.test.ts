@@ -135,10 +135,10 @@ Deno.test('配置加载：同一环境只加载一次，环境变化时重新加
   });
 });
 
-Deno.test('模型清单：暴露 114 个上游模型，并统一映射到 Sider 模型', () => {
+Deno.test('模型清单：暴露 116 个上游模型，并统一映射到 Sider 模型', () => {
   const models = getAllModels();
 
-  assertEquals(models.length, 114);
+  assertEquals(models.length, 116);
   for (
     const id of [
       'gpt-6.2-sol',
@@ -146,6 +146,8 @@ Deno.test('模型清单：暴露 114 个上游模型，并统一映射到 Sider 
       'claude-fable-5.2',
       'claude-opus-5.6',
       'claude-sonnet-5.6',
+      'gemini-4-hydrogen',
+      'gemini-4-neon',
     ]
   ) {
     assertEquals(mapModelName(id), id);
