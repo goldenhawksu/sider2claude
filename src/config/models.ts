@@ -2,8 +2,8 @@
  * 模型配置。
  *
  * 这里维护的是对外暴露给 Claude Code 的 Anthropic 模型名，以及这些模型
- * 在 Sider 服务端的真实模型名。模型清单严格同步
- * 参考仓库 goldenhawksu/sider2api 的 deno_pro.ts MODEL_MAPPING。
+ * 在 Sider 服务端的真实模型名。模型清单以 Sider 端点实测为准；
+ * 参考仓库 goldenhawksu/sider2api 的 deno_pro.ts MODEL_MAPPING 仅用于候选对照。
  *
  * 本文件在 Deno 与 Node/Bun 两套运行时下内容必须完全一致：
  * `src/config/models.ts` 与 `deno/src/config/models.ts`。
@@ -44,6 +44,8 @@ const CLAUDE_MODELS: ModelInfo[] = [
   model('claude-opus-5-think'),
   model('claude-opus-5.5'),
   model('claude-opus-5.6'),
+  model('claude-fable-5'),
+  model('claude-fable-5-think'),
   model('claude-fable-5.1'),
   model('claude-fable-5.1-think'),
   model('claude-fable-5.2'),
@@ -80,11 +82,12 @@ const CLAUDE_MODELS: ModelInfo[] = [
 // gemini-4-hydrogen 与 gemini-4-neon 同日被以 invalid model 拒绝，当时未收录。
 // 2026-12-26 直连验证增补 claude-opus-5.6、claude-sonnet-5.6；同步参考时保留。
 // 同日复测通过 gemini-4-hydrogen、gemini-4-neon，已收录。
+// gpt-6.3-astra 为同日清单探测发现并直连验证的增补。
+// 同日逐项实测清理 6 个明确拒绝名称，补录已验证可调用的模型。
 const SIDER_UPSTREAM_MODELS: string[] = [
   // GPT 系列
   'gpt-4.1',
   'gpt-5',
-  'gpt-5-think',
   'gpt-5-mini',
   'gpt-5.1',
   'gpt-5.1-think',
@@ -107,8 +110,11 @@ const SIDER_UPSTREAM_MODELS: string[] = [
   'gpt-6.1-terra',
   'gpt-6.2-sol',
   'gpt-6.2-astra',
+  'gpt-6.3-astra',
   'gpt-5.2',
   'gpt-5.2-think',
+  'gpt-5.3',
+  'gpt-5.4',
   'o4-mini',
   'o3',
   'o1',
@@ -117,7 +123,6 @@ const SIDER_UPSTREAM_MODELS: string[] = [
   'gpt-4o-mini',
   'gpt-4.5',
   'o1-mini',
-  'gpt-3.5',
   'gpt-4',
 
   // Claude 系列（对齐 sider2api 的命名风格）
@@ -125,6 +130,8 @@ const SIDER_UPSTREAM_MODELS: string[] = [
   'claude-opus-4.8-think',
   'claude-opus-5',
   'claude-opus-5-think',
+  'claude-fable-5',
+  'claude-fable-5-think',
   'claude-fable-5.1',
   'claude-fable-5.1-think',
   'claude-4.5-sonnet',
@@ -160,6 +167,7 @@ const SIDER_UPSTREAM_MODELS: string[] = [
   'gemini-4-argon-think',
   'gemini-2.5-pro',
   'gemini-2.5-pro-think',
+  'gemini-2.5-flash',
   'gemini-2.5-flash-think',
   'gemini-3.0-flash',
   'gemini-3.0-flash-think',
@@ -176,11 +184,10 @@ const SIDER_UPSTREAM_MODELS: string[] = [
   'gemini-3.0-pro-think',
   'gemini-3.1-pro-think',
   'gemini-2.0-flash',
-  'gemini-2.0-pro',
-  'gemini-1.5-pro',
   'gemini-1.5-flash',
 
   // DeepSeek 系列
+  'deepseek-chat',
   'deepseek-v4-flash',
   'deepseek-v4-flash-think',
   'deepseek-v4-pro',
@@ -197,20 +204,20 @@ const SIDER_UPSTREAM_MODELS: string[] = [
   'grok-4.6',
   'glm-5',
   'glm-5-think',
+  'qwen3-max',
+  'qwen3-max-think',
   'qwen3.8-max',
   'kimi-k3',
   'llama-3.1-405b',
   'glm-5.3-flash',
   'qwen3.8-max-think',
-  'llama-3.3-70b',
-  'llama-3',
 
   // 智能路由
   'sider',
 ];
 
 /**
- * 对外暴露参考映射中的全部上游模型。
+ * 对外暴露已登记并经实测维护的上游模型。
  * Claude 家族在前且优先，重名的上游模型条目会被跳过。
  */
 function buildAllUpstreamModels(): ModelInfo[] {

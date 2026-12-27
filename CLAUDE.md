@@ -482,26 +482,34 @@ thinking 吃光小预算。
 
 ## 模型清单
 
-两套运行时必须保持一致：
+两套运行时必须保持逐字一致：
 
 - `src/config/models.ts`
 - `deno/src/config/models.ts`
 
-模型清单严格同步参考仓库
-[`goldenhawksu/sider2api` 的 `deno_pro.ts`](https://github.com/goldenhawksu/sider2api/blob/main/deno_pro.ts)
-中的 `MODEL_MAPPING`。当前目录为 112 个模型（2026-11-27），后续以参考映射和源码为准。
-`gpt-6.2-sol`、`gpt-6.2-astra`、`claude-fable-5.2` 为 2026-11-27 用户指定并经
-Sider 直连验证的增补，同步参考时保留；`gemini-4-hydrogen` 与 `gemini-4-neon`
-同日返回 `1000: invalid model`，未收录。
-`gpt-6.1-terra`、`gemini-4-argon`、`gemini-4-argon-think` 是按用户显式清单增补的，
-参考映射当时尚未列出，同步参考时不要按「参考没有」删除。`deepseek-v4.1-flash`
-同日实测被 Sider 以 `1000: invalid model` 拒绝，未收录，`deepseek-v4-flash` 保留。
-新增、删除或改映射时，必须同步两份文件并更新 `deno/test/hybrid-routing.test.ts`
-与 `deno/test/model-exposure.test.ts` 里的计数与 id 断言。
+当前目录为 119 个模型（2026-12-26）：原116项删除6项，新增或恢复9项。
+本轮134个文本候选逐项直连，119项可调用、13项明确拒绝、2项平台繁忙。
+删除 `gpt-5-think`、`gpt-3.5`、`gemini-2.0-pro`、`gemini-1.5-pro`、
+`llama-3.3-70b`、`llama-3`，均返回 `1000: invalid model`。
+新增或恢复 `gpt-6.3-astra`、`gpt-5.3`、`gpt-5.4`、`claude-fable-5`、
+`claude-fable-5-think`、`gemini-2.5-flash`、`deepseek-chat`、`qwen3-max`、
+`qwen3-max-think`。
+`kimi-k2`、`kimi-k2.5` 仅返回平台繁忙，未收录，不判为失效。
+`claude-opus-5.6`、`claude-sonnet-5.6`、`gemini-4-hydrogen`、
+`gemini-4-neon` 也已于同日直连验证；旧记录中的 invalid model 只代表当时状态。
 
-两个文件内容应保持逐字一致。Claude 家族用 `model(id, siderModel)` 声明，
-只有对外名与 Sider 名不同时才写第二个参数；其余上游模型放在
-`SIDER_UPSTREAM_MODELS` 字符串数组里（这些模型对外名与 Sider 名一致）。
+模型维护以 Sider 实际调用结果为准。`/api/v1/app/load_models` 返回的启用状态、
+替代名称以及参考仓库 `goldenhawksu/sider2api` 的 `deno_pro.ts MODEL_MAPPING`
+用于发现候选和比对，不单独作为删除依据。
+2026-12-26 用户明确选择：**只删除实际调用明确拒绝的模型，保留仍可调用的名称**。
+该口径替代 2026-10-07 的严格参考同步规则。
+实测 `enable=false` 的 Sonnet 5.5、Opus 5.5 等仍可正常生成；
+未出现在清单中的 `gpt-5.6-terra-think` 同样可调用，不能仅凭缺失删除。
+
+Claude 家族用 `model(id, siderModel)` 声明，只有对外名与 Sider 名不同时才写第二个参数；
+其余上游模型放在 `SIDER_UPSTREAM_MODELS` 字符串数组里。
+新增、删除或改映射时，同步两份配置与
+`deno/test/hybrid-routing.test.ts`、`deno/test/model-exposure.test.ts` 的数量和 id 断言。
 
 未知 Claude 模型按家族保守映射：
 
@@ -509,36 +517,28 @@ Sider 直连验证的增补，同步参考时保留；`gemini-4-hydrogen` 与 `g
 - 普通 Haiku -> `claude-haiku-5.5`；thinking -> `claude-haiku-4.5-think`
 - 普通 Sonnet -> `claude-sonnet-5.5`；thinking -> `claude-sonnet-5-think`
 
-主控要求明确登记的基础模型，不使用家族兜底。窗口后缀不增加目录项；实际发送和状态归一到基础名，响应保留请求名。回归见 `model-context-window.test.ts`、`model-exposure.test.ts` 和两套主控测试。
+主控要求明确登记的基础模型，不使用家族兜底。窗口后缀不增加目录项；
+实际发送和状态归一到基础名，响应保留请求名。
+回归见 `model-context-window.test.ts`、`model-exposure.test.ts` 和两套主控测试。
 
 ### 更新模型映射：标准操作流程
 
-用户在 2026-10-07 明确选择了**严格同步、删除参考未列出的上游模型**。
-以后执行“更新模型映射”时默认沿用此规则，包括删除参考未列出的旧别名，
-无需重复询问是否保留；用户提出新的同步要求时以新要求为准。
-
-1. **检查本地基线**：检查 Git 工作区，完整读取两份模型配置及相关测试，
-   比较双运行时的差异；运行相关测试和类型检查，区分已有失败与本次引入的问题。
-2. **获取参考映射**：只读获取
-   `https://raw.githubusercontent.com/goldenhawksu/sider2api/main/deno_pro.ts`，
-   提取 `MODEL_MAPPING` 并记录抓取日期或参考版本；可缓存到临时目录用于离线比对。
-   获取失败时说明阻塞原因，不凭记忆猜测最新模型，也不把临时参考文件提交到仓库。
-3. **比较并同步**：列出新增、删除和映射值变化，严格同步模型键与目标值，
-   两份 `models.ts` 内容必须逐字一致；保持现有数据结构和代码风格，
-   只改相关配置、测试与过时的模型记忆。参考值不同于键时须保留真实映射关系。
-4. **检查兜底目标**：删除模型时检查 `mapModelName` 的家族兜底是否仍指向已删除条目，
-   必要时改为参考中同家族的有效模型，普通与 `-think` 分别核对。
-   模型清单删除与未知名称的家族兜底是不同语义，不因清单同步擅自删除兜底机制。
-5. **更新并运行验证**：更新 `deno/test/model-exposure.test.ts` 和
-   `deno/test/hybrid-routing.test.ts` 的数量、模型 id 与映射断言；
-   同步 `deno/test/integration/config.ts` 的默认模型及集成套件中的模型常量，
-   避免已删除的模型仍被用作正常作答或详情查询的测试样例。
-   验证新增模型可发现并正确映射、删除模型不再出现在列表且详情接口返回 404。
-   将两个运行时导出的完整映射与参考逐项比较，确认无缺失、无额外键、目标值相同，
-   并验证大小写兼容及兜底目标存在。再运行下列确定性回归与类型检查。
-6. **检查并报告**：运行 `git diff --check`，审查修改范围；报告参考来源、
-   同步后模型数量、主要增删、兜底变化和实际验证结果，明确未执行或失败的检查。
-   映射一致性验证不能宣称已证明所有模型在真实 Sider 上游可用；能力 probe 按需另行执行。
+1. **检查基线**：检查 Git 工作区，完整读取两份模型配置和相关测试，比较双运行时差异；
+   运行相关测试和类型检查，区分已有失败与本次引入的问题。
+2. **获取候选**：只读获取 Sider `load_models` 清单，记录时间、启用状态和替代名称；
+   参考映射只作补充对照，临时快照不提交。获取失败时说明原因，不凭记忆猜测当前模型。
+3. **逐项直连**：直接向 `https://sider.ai/api/chat/v1/completions` 发送原始名称，
+   绕过本地映射和后端回退；串行节流，使用随机校验串、新会话、无工具。
+   HTTP 成功、无业务错误、回报目标模型名、校验串一致且 SSE 完整结束才记为本次可用。
+4. **按证据更新**：只有明确的 invalid model / unsupported model 等名称拒绝才删除；
+   限流、额度不足、并发冲突、鉴权失败、超时、解析失败及校验串不一致均保留并单列。
+   新模型经直连验证后收录；两份配置逐字同步，不改动无关的映射或默认值。
+5. **核对受影响项**：若删除触及家族兜底、默认模型或集成测试常量，
+   将它们改为同家族已验证可用的目标；不因目录清理删除未知 Claude 的兜底机制。
+6. **验证并报告**：核对审定后的完整映射、数量、大小写与窗口后缀；
+   验证新增模型发现/详情与 JSON/SSE 名称透传，删除模型的详情应返回404。
+   运行下列检查，报告新增、删除、保留待定项及证据时间。
+   文本调用成功不证明原厂身份、视觉、工具或推理能力。
 
 ```bash
 # 模型相关测试：先验证本次改动

@@ -135,14 +135,23 @@ Deno.test('配置加载：同一环境只加载一次，环境变化时重新加
   });
 });
 
-Deno.test('模型清单：暴露 116 个上游模型，并统一映射到 Sider 模型', () => {
+Deno.test('模型清单：暴露 119 个上游模型，并统一映射到 Sider 模型', () => {
   const models = getAllModels();
 
-  assertEquals(models.length, 116);
+  assertEquals(models.length, 119);
   for (
     const id of [
       'gpt-6.2-sol',
       'gpt-6.2-astra',
+      'gpt-6.3-astra',
+      'gemini-2.5-flash',
+      'qwen3-max',
+      'qwen3-max-think',
+      'deepseek-chat',
+      'claude-fable-5',
+      'gpt-5.4',
+      'gpt-5.3',
+      'claude-fable-5-think',
       'claude-fable-5.2',
       'claude-opus-5.6',
       'claude-sonnet-5.6',

@@ -89,7 +89,7 @@ Deno.test('model catalog exposes all upstream models for Anthropic/OpenAI discov
   const models = getAllModels();
   const ids = models.map((model) => model.id);
 
-  assertEquals(models.length, 116);
+  assertEquals(models.length, 119);
   for (
     const id of [
       'claude-sonnet-4.6',
@@ -98,6 +98,15 @@ Deno.test('model catalog exposes all upstream models for Anthropic/OpenAI discov
       'gpt-6.1-terra',
       'gpt-6.2-sol',
       'gpt-6.2-astra',
+      'gpt-6.3-astra',
+      'gemini-2.5-flash',
+      'qwen3-max',
+      'qwen3-max-think',
+      'deepseek-chat',
+      'claude-fable-5',
+      'gpt-5.4',
+      'gpt-5.3',
+      'claude-fable-5-think',
       'claude-fable-5.2',
       'gpt-6-sol-think',
       'claude-fable-5.1',
@@ -139,15 +148,21 @@ Deno.test('model catalog exposes all upstream models for Anthropic/OpenAI discov
       'claude-opus-4.5-think',
       'claude-opus-4.6',
       'claude-opus-4.6-think',
-      'claude-fable-5',
-      'claude-fable-5-think',
-      'gpt-5.4',
       'gpt-6-astra-think',
-      'gemini-2.5-flash',
       'gemini-3.7-flash',
       'gemini-3.7-flash-think',
       'deepseek-flash',
       'deepseek-v4.1-flash',
+      'gpt-5-think',
+      'gpt-3.5',
+      'gemini-2.0-pro',
+      'gemini-1.5-pro',
+      'llama-3.3-70b',
+      'llama-3',
+      'claude-instant',
+      'claude2',
+      'gemini-pro',
+      'deepseek-v4-flash-vision-exp',
     ]
   ) {
     assertEquals(ids.includes(id), false);
@@ -167,7 +182,7 @@ Deno.test('model catalog exposes all upstream models for Anthropic/OpenAI discov
   assertEquals(listResponse.status, 200);
   const list = await listResponse.json() as { data?: Array<{ id?: string }> };
   const listIds = idsFromOpenAIModelList(list);
-  assertEquals(listIds.length, 116);
+  assertEquals(listIds.length, 119);
   assertEquals(listIds.includes('gpt-5.5-think'), true);
   assertEquals(listIds.includes('gemini-3.5-flash'), true);
 
@@ -181,6 +196,15 @@ Deno.test('model catalog exposes all upstream models for Anthropic/OpenAI discov
     const id of [
       'gpt-6.2-sol',
       'gpt-6.2-astra',
+      'gpt-6.3-astra',
+      'gemini-2.5-flash',
+      'qwen3-max',
+      'qwen3-max-think',
+      'deepseek-chat',
+      'claude-fable-5',
+      'gpt-5.4',
+      'gpt-5.3',
+      'claude-fable-5-think',
       'claude-fable-5.2',
       'claude-opus-5.6',
       'claude-sonnet-5.6',
@@ -284,7 +308,7 @@ Deno.test('Gemini model discovery exposes every upstream model', async () => {
     assertEquals(listResponse.status, 200);
     const list = await listResponse.json() as { models?: Array<{ name?: string }> };
     const ids = idsFromGeminiModelList(list);
-    assertEquals(ids.length, 116);
+    assertEquals(ids.length, 119);
     assertEquals(ids.includes('gpt-5.5-think'), true);
     assertEquals(ids.includes('gemini-3.5-flash'), true);
 
@@ -292,6 +316,15 @@ Deno.test('Gemini model discovery exposes every upstream model', async () => {
       const id of [
         'gpt-6.2-sol',
         'gpt-6.2-astra',
+        'gpt-6.3-astra',
+        'gemini-2.5-flash',
+        'qwen3-max',
+        'qwen3-max-think',
+        'deepseek-chat',
+        'claude-fable-5',
+        'gpt-5.4',
+        'gpt-5.3',
+        'claude-fable-5-think',
         'claude-fable-5.2',
         'claude-opus-5.6',
         'claude-sonnet-5.6',
@@ -441,6 +474,15 @@ Deno.test('新模型的JSON和SSE请求保持模型名称并直达Sider', async 
         const id of [
           'gpt-6.2-sol',
           'gpt-6.2-astra',
+          'gpt-6.3-astra',
+          'gemini-2.5-flash',
+          'qwen3-max',
+          'qwen3-max-think',
+          'deepseek-chat',
+          'claude-fable-5',
+          'gpt-5.4',
+          'gpt-5.3',
+          'claude-fable-5-think',
           'claude-fable-5.2',
           'claude-opus-5.6',
           'claude-sonnet-5.6',
@@ -476,9 +518,46 @@ Deno.test('新模型的JSON和SSE请求保持模型名称并直达Sider', async 
           }
         }
       }
-      assertEquals(calls, 14);
+      assertEquals(calls, 32);
     });
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+Deno.test('明确拒绝的模型不出现在目录中且双协议详情返回404', async () => {
+  await withEnv({
+    AUTH_TOKEN: 'catalog-cleanup-token',
+    SIDER_AUTH_TOKEN: 'sider-token',
+    DEEPSEEK_API_KEY: undefined,
+  }, async () => {
+    const protocols = await import(`../src/routes/protocols.ts?cleanup=${crypto.randomUUID()}`);
+    const app = new Hono();
+    app.route('/v1/models', modelsRouter);
+    app.route('/', protocols.default);
+    const openAIIds = idsFromOpenAIModelList(await (await app.request('/v1/models')).json());
+    const geminiIds = idsFromGeminiModelList(await (await app.request('/v1beta/models')).json());
+    for (
+      const id of [
+        'gpt-5-think',
+        'gpt-3.5',
+        'gemini-2.0-pro',
+        'gemini-1.5-pro',
+        'llama-3.3-70b',
+        'llama-3',
+        'claude-opus-4.5',
+        'claude-opus-4.5-think',
+        'claude-instant',
+        'claude2',
+        'claude-3-sonnet',
+        'gemini-pro',
+        'deepseek-v4-flash-vision-exp',
+      ]
+    ) {
+      assertEquals(openAIIds.includes(id), false);
+      assertEquals(geminiIds.includes(id), false);
+      assertEquals((await app.request(`/v1/models/${id}`)).status, 404);
+      assertEquals((await app.request(`/v1beta/models/${id}`)).status, 404);
+    }
+  });
 });
